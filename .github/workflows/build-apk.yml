@@ -1,0 +1,52 @@
+name: Build APK from Zip
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Unzip & Build Signed Release APK
+        run: |
+          ZIP_FILE=$(ls -1 *.zip | tail -n 1)
+          echo "Building from: $ZIP_FILE"
+          rm -rf work && mkdir work
+          unzip -q "$ZIP_FILE" -d work
+          ANDROID_DIR=$(dirname "$(find work -name gradlew | head -n 1)")
+          cd "$ANDROID_DIR"
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/Replay.apk"
+
+      - name: Upload Replay.apk Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Replay-apk
+          path: Replay.apk
+          retention-days: 30
+
+      - name: Commit Replay.apk to repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Replay.apk
+          if ! git diff --cached --quiet; then
+            git commit -m "Build Replay.apk [skip ci]"
+            git push
+          fi
+          
